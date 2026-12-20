@@ -1981,6 +1981,14 @@ class TestOptimRenewed(TestCase):
         self.assertEqual(caught, [])
         self.assertEqual(optimizer.state_dict(), expected_dict, exact_device=True)
 
+    def test_load_state_dict_keeps_string_state(self, device):
+        param = Parameter(torch.ones(2, device=device))
+        optimizer = SGD([param])
+        saved_state = {"phase": "warmup", "history": ["a", "bc"]}
+        optimizer.state[param] = saved_state
+        optimizer.load_state_dict(optimizer.state_dict())
+        self.assertEqual(optimizer.state[param], saved_state)
+
     @skipMPS
     @parametrize("impl", ["forloop", "fused", "capturable"])
     @optims(optim_db, dtypes=[torch.float32])
