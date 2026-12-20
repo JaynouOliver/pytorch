@@ -1334,6 +1334,26 @@ torch.{device_type}.synchronize()
         with self.assertRaisesRegex(ValueError, err):
             torch.nn.LPPool3d(norm_type=0, kernel_size=3)
 
+    @parametrize_test("norm_type", [1.0, 2.0, 3.5])
+    def test_lp_pool_ceil_mode_partial_window(self, device, norm_type):
+        # A window that ceil_mode lets run past the input reduces over the elements
+        # it covers, so it matches pooling a zero-padded input without ceil_mode.
+        cases = [
+            (F.lp_pool1d, (3, 6), 3, 2, (0, 1)),
+            (F.lp_pool1d, (3, 7), 3, None, (0, 2)),
+            (F.lp_pool2d, (2, 3, 5, 6), (2, 3), (2, 2), (0, 1, 0, 1)),
+            (F.lp_pool2d, (2, 3, 5, 6), (2, 3), [2], (0, 1, 0, 1)),
+            (F.lp_pool2d, (2, 3, 5, 6), (2, 4), None, (0, 2, 0, 1)),
+            (F.lp_pool3d, (2, 3, 5, 5, 5), 2, None, (0, 1, 0, 1, 0, 1)),
+            (F.lp_pool3d, (2, 3, 5, 4, 5), 2, (2, 1, 2), (0, 1, 0, 0, 0, 1)),
+        ]
+        for pool, shape, kernel_size, stride, pad in cases:
+            x = torch.rand(shape, device=device) + 0.5
+            self.assertEqual(
+                pool(x, norm_type, kernel_size, stride, ceil_mode=True),
+                pool(F.pad(x, pad), norm_type, kernel_size, stride),
+            )
+
     def test_AvgPool2d_empty(self, device):
         avgpool = torch.nn.AvgPool2d(3, stride=2).to(device)
         inp = torch.randn(0, 16, 20, 32, device=device)

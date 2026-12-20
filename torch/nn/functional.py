@@ -1146,6 +1146,24 @@ def max_unpool3d(
     return torch._C._nn.max_unpool3d(input, indices, output_size, _stride, padding)
 
 
+def _lp_pool_window_numel(
+    input: Tensor, out: Tensor, kernel_size: list[int], stride: list[int]
+) -> Tensor:
+    # With ceil_mode=True the last window along a dim can run past the input, and
+    # avg_pool averages it over its in-bounds elements instead of the kernel size.
+    if len(stride) == 0:
+        stride = kernel_size
+    elif len(stride) == 1:
+        stride = stride * len(kernel_size)
+    numel = torch.ones((), dtype=torch.long, device=out.device)
+    for d in range(len(kernel_size)):
+        dim = d - len(kernel_size)
+        end, step = input.size(dim), stride[d]
+        sizes = torch.arange(end, end - out.size(dim) * step, -step, device=out.device)
+        numel = numel.unsqueeze(-1) * sizes.clamp(max=kernel_size[d])
+    return numel
+
+
 def lp_pool3d(
     input: Tensor,
     norm_type: int | float,
@@ -1200,9 +1218,12 @@ def lp_pool3d(
             input.pow(norm_type), kernel_size, padding=0, ceil_mode=ceil_mode
         )
 
-    return (
-        (torch.sign(out) * relu(torch.abs(out))).mul(kd * kw * kh).pow(1.0 / norm_type)
-    )
+    out = torch.sign(out) * relu(torch.abs(out))
+    if ceil_mode:
+        strides = _triple(kernel_size if stride is None else stride)
+        numel = _lp_pool_window_numel(input, out, [kd, kw, kh], strides)
+        return out.mul(numel).pow(1.0 / norm_type)
+    return out.mul(kd * kw * kh).pow(1.0 / norm_type)
 
 
 def lp_pool2d(
@@ -1259,7 +1280,12 @@ def lp_pool2d(
             input.pow(norm_type), kernel_size, padding=0, ceil_mode=ceil_mode
         )
 
-    return (torch.sign(out) * relu(torch.abs(out))).mul(kw * kh).pow(1.0 / norm_type)
+    out = torch.sign(out) * relu(torch.abs(out))
+    if ceil_mode:
+        strides = _pair(kernel_size if stride is None else stride)
+        numel = _lp_pool_window_numel(input, out, [kw, kh], strides)
+        return out.mul(numel).pow(1.0 / norm_type)
+    return out.mul(kw * kh).pow(1.0 / norm_type)
 
 
 def lp_pool1d(
@@ -1314,9 +1340,12 @@ def lp_pool1d(
             input.pow(norm_type), kernel_size, padding=0, ceil_mode=ceil_mode
         )
 
-    return (
-        (torch.sign(out) * relu(torch.abs(out))).mul(kernel_size).pow(1.0 / norm_type)
-    )
+    out = torch.sign(out) * relu(torch.abs(out))
+    if ceil_mode:
+        strides = [kernel_size] if stride is None else _single(stride)
+        numel = _lp_pool_window_numel(input, out, [kernel_size], strides)
+        return out.mul(numel).pow(1.0 / norm_type)
+    return out.mul(kernel_size).pow(1.0 / norm_type)
 
 
 def adaptive_max_pool1d_with_indices(
