@@ -1659,7 +1659,7 @@ def elementwise_dtypes(
       NO_OPMATH               : where, nextafter, cat
       INT_TO_FLOAT            : sin
       COMPLEX_TO_FLOAT        : abs
-      BOOL_TO_LONG            : pow
+      BOOL_TO_LONG            : square
       ALWAYS_BOOL             : eq
 
     """

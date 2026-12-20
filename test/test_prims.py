@@ -540,6 +540,13 @@ class TestRefs(TestCase):
         expect = torch.linspace(2, 10 + 5j, steps=5, device=device)
         self.assertEqual(actual, expect)
 
+    def test_pow_bool_tensor_bool_exponent(self, device):
+        a = torch.tensor([True, False], device=device)
+        for exponent in (True, False):
+            self.assertEqual(refs.pow(a, exponent), torch.pow(a, exponent))
+            self.assertEqual(torch.pow(a.to("meta"), exponent).dtype, torch.bool)
+            self.assertEqual(a.to("meta").pow_(exponent).dtype, torch.bool)
+
     # From https://github.com/pytorch/pytorch/issues/109558
     def test_infinite_loop_from_py_dispatcher(self, device):
         # enables prim decomps
