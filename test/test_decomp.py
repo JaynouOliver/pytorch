@@ -1719,6 +1719,31 @@ class DecompOneOffTests(TestCase):
                     self.assertIsNone(d)
                     self.assertIsNone(m)
 
+    @onlyCPU
+    @dtypes(torch.bfloat16, torch.float16)
+    @parametrize("train", [True, False])
+    @parametrize("mixed", [True, False])
+    def test_batch_norm_backward_mixed_dtype_no_weight(
+        self, device, dtype, train, mixed
+    ):
+        param_dtype = torch.float32 if mixed else dtype
+        x = torch.randn(2, 3, 4, 4, dtype=dtype, device=device)
+        grad_out = torch.randn_like(x)
+        bias = torch.randn(3, dtype=param_dtype, device=device)
+        # In train mode pass no running stats, so the saved stats alone set the dtype.
+        rmean = rvar = None
+        if not train:
+            rmean = torch.randn(3, dtype=param_dtype, device=device)
+            rvar = torch.rand(3, dtype=param_dtype, device=device) + 0.5
+        _, smean, sinvstd = torch.native_batch_norm(
+            x, None, bias, rmean, rvar, train, 0.1, 1e-5
+        )
+        args = (grad_out, x, None, rmean, rvar, smean, sinvstd, train, 1e-5)
+        mask = [True, True, True]
+        ref = torch.ops.aten.native_batch_norm_backward(*args, mask)
+        res = torch._decomp.decompositions.native_batch_norm_backward(*args, mask)
+        self.assertEqual(res, ref)
+
     @onlyNativeDeviceTypes
     @skipIfCrossRef
     def test_elu_backward(self, device):

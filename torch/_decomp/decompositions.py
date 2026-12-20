@@ -2679,6 +2679,11 @@ def native_batch_norm_backward(
     input_dtype = input.dtype
     if weight is not None:
         weight_dtype = weight.dtype
+    elif input.device.type == "cpu":
+        # The CPU kernel returns float32 grad_weight and grad_bias for a
+        # reduced-precision input with float32 stats.
+        stats = (running_mean, running_var, save_mean, save_invstd)
+        weight_dtype = next((s.dtype for s in stats if s is not None), input_dtype)
     else:
         weight_dtype = input_dtype
     computation_dtype = utils.get_computation_dtype(input.dtype)
