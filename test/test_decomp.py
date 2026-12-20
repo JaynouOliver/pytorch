@@ -1956,6 +1956,26 @@ class DecompOneOffTests(TestCase):
         for o_ref, o in zip(out_ref, out):
             self.assertEqual(o_ref.dtype, o.dtype)
 
+    @onlyCPU
+    @dtypes(torch.bfloat16, torch.float16)
+    @parametrize("training", [True, False])
+    @parametrize("has_weight", [True, False])
+    def test_native_batch_norm_cpu_mixed_dtype_decomp(
+        self, device, dtype, training, has_weight
+    ):
+        x = torch.randn(2, 3, 4, 4, dtype=dtype, device=device)
+        weight = torch.randn(3, device=device) if has_weight else None
+        bias, mean = torch.randn(3, device=device), torch.randn(3, device=device)
+        var = torch.rand(3, device=device) + 0.5
+        args = (x, weight, bias, mean, var, training, 0.1, 1e-5)
+
+        def clone(args):
+            return [a.clone() if isinstance(a, Tensor) else a for a in args]
+
+        expected = torch.native_batch_norm(*clone(args))
+        actual = decomposition_table[aten.native_batch_norm.default](*clone(args))
+        self.assertEqual(actual, expected)
+
     @onlyAccelerator
     @unittest.skipIf(
         TEST_CUDA and not PLATFORM_SUPPORTS_TRITON, "triton requires CUDA with SM>=7.0"

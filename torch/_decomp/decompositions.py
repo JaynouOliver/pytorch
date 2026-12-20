@@ -2154,6 +2154,9 @@ def native_batch_norm_helper(
 ) -> tuple[Tensor, Tensor, Tensor, Tensor | None, Tensor | None]:
     reduction_dims = [0] + list(range(2, input.dim()))
     computation_dtype = utils.get_computation_dtype(input.dtype)
+    # CPU kernels save stats in the params' dtype: float32 for a mixed-dtype input.
+    params = (weight, bias, running_mean, running_var)
+    cpu_save_dtype = next((p.dtype for p in params if p is not None), input.dtype)
     new_running_mean = running_mean
     new_running_var = running_var
     if training:
@@ -2215,8 +2218,8 @@ def native_batch_norm_helper(
         output = output + bias
 
     if input.device.type == "cpu":
-        save_mean = save_mean.to(dtype=input.dtype)
-        save_rstd = save_rstd.to(dtype=input.dtype)
+        save_mean = save_mean.to(dtype=cpu_save_dtype)
+        save_rstd = save_rstd.to(dtype=cpu_save_dtype)
     return (
         output.to(dtype=input.dtype),
         save_mean,
