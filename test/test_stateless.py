@@ -471,6 +471,32 @@ class TestStatelessFunctionalAPI(TestCase):
             parameters['tied_buffer'] = torch.tensor([5.0])
             functional_call(module, parameters, x, tie_weights=True)
 
+    @parametrize("functional_call", [
+        subtest(torch.func.functional_call, "torch_func"),
+        subtest(stateless._functional_call, "stateless")
+    ])
+    def test_tied_weights_some_tied_keys_given(self, functional_call):
+        module = MockTiedModule()
+        module.tied_bias2 = module.l1.bias
+        weight = torch.tensor([[2.0]])
+        bias = torch.tensor([5.0])
+        buffer = torch.tensor([3.0])
+
+        parameters = {'l1.weight': weight,
+                      'l1.bias': bias,
+                      'tied_bias': bias,
+                      'buffer': buffer}
+        x = torch.randn(1, 1)
+        out = functional_call(module, parameters, x, tie_weights=True)
+        self.assertEqual(out, x * weight + bias + bias + buffer + buffer)
+
+        with self.assertRaisesRegex(
+            ValueError,
+            re.escape("functional_call got multiple values for keys ['l1.bias', 'tied_bias']"),
+        ):
+            parameters['tied_bias'] = torch.tensor([6.0])
+            functional_call(module, parameters, x, tie_weights=True)
+
     def test_tied_weights_no_error_without_flag(self):
         module = MockTiedModule()
         weight = torch.tensor([[1.0]])
