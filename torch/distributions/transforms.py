@@ -833,17 +833,12 @@ class AffineTransform(Transform):
         return (y - self.loc) / self.scale
 
     def log_abs_det_jacobian(self, x, y):
-        shape = x.shape
         scale = self.scale
         if isinstance(scale, _Number):
             result = torch.full_like(x, math.log(abs(scale)))
         else:
-            result = torch.abs(scale).log()
-        if self.event_dim:
-            result_size = result.size()[: -self.event_dim] + (-1,)
-            result = result.view(result_size).sum(-1)
-            shape = shape[: -self.event_dim]
-        return result.expand(shape)
+            result = torch.abs(scale).log().expand(x.shape)
+        return _sum_rightmost(result, self.event_dim)
 
     def forward_shape(self, shape):
         return torch.broadcast_shapes(

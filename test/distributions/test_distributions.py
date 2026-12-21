@@ -7025,6 +7025,20 @@ class TestFunctorsDevice(DistributionsTestCase):
         )
         self.assertEqual(actual_jac, expected_jac)
 
+    @parametrize(
+        "scale_shape,event_dim",
+        [((), 1), ((1,), 1), ((2, 1), 1), ((3,), 1), ((3,), 2)],
+    )
+    def test_affine_event_dim_broadcast_scale(self, scale_shape, event_dim):
+        loc = torch.randn(2, 3)
+        scale = torch.rand(scale_shape) + 0.5
+        base = Independent(Normal(torch.zeros(2, 3), torch.ones(2, 3)), event_dim)
+        transform = AffineTransform(loc, scale, event_dim=event_dim)
+        dist = TransformedDistribution(base, transform)
+        expected = Independent(Normal(loc, scale.expand(2, 3)), event_dim)
+        value = expected.sample()
+        self.assertEqual(dist.log_prob(value), expected.log_prob(value))
+
     def test_stack_transform(self):
         x1 = -1 * torch.arange(1, 101, dtype=torch.float)
         x2 = (torch.arange(1, 101, dtype=torch.float) - 1) / 100
