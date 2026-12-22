@@ -56,11 +56,7 @@ def default_convert(data):
     elem_type = type(data)
     if isinstance(data, torch.Tensor):
         return data
-    elif (
-        elem_type.__module__ == "numpy"
-        and elem_type.__name__ != "str_"
-        and elem_type.__name__ != "string_"
-    ):
+    elif elem_type.__module__ == "numpy" and not isinstance(data, (str, bytes)):
         # array of string classes and object
         if (
             elem_type.__name__ == "ndarray"

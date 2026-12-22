@@ -2976,6 +2976,13 @@ except RuntimeError as e:
 
         self.assertEqual(converted, [0, 1])
 
+    @unittest.skipIf(not TEST_NUMPY, "numpy unavailable")
+    def test_default_convert_numpy_string_scalars(self):
+        import numpy as np
+
+        for data in (np.str_("a"), np.bytes_(b"a")):
+            self.assertIs(dataloader.default_convert(data), data)
+
     def test_default_collate_dtype(self):
         arr = [1, 2, -1]
         collated = dataloader.default_collate(arr)
