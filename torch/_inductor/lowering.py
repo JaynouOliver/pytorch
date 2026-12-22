@@ -107,6 +107,7 @@ from .utils import (
     register_op_dtype_propagation_rules,
     register_op_requires_libdevice_fp64,
     round_scalar_to_dtype,
+    sympy_index_symbol,
     sympy_product,
     use_scatter_fallback,
 )
@@ -5447,6 +5448,27 @@ def _unsafe_index_put_(self, indices, values, accumulate=False):
     )
 
 
+class _RecordLoads(V.MockHandler):  # type: ignore[name-defined]
+    def __init__(self, buffer):
+        super().__init__()
+        self.buffer = buffer
+        self.indices = OrderedSet[sympy.Expr]()
+
+    def load(self, name, index):
+        if name == self.buffer:
+            self.indices.add(index)
+        return super().load(name, index)
+
+
+def _load_indices(name, loader, index):
+    # MockHandler names each indirect index after the load that produced it, so
+    # equal expressions address the same element even through indirect indexing.
+    handler = _RecordLoads(name)
+    with V.set_ops_handler(handler):
+        loader(index)
+    return handler.indices
+
+
 def index_put_impl_(self, indices, values, accumulate, check, may_realize=False):
     if may_realize:
 
@@ -5464,8 +5486,24 @@ def index_put_impl_(self, indices, values, accumulate, check, may_realize=False)
                 )
             return False
 
-        if ir.try_get_name(self) in values.get_read_names() and not all(
-            indice_slice_from_randperm(indice) for indice in indices
+        def values_read_self_only_at_written_index(self_name):
+            try:
+                size, gather, _ = index_impl_helper(self, indices, check=False)
+            except NotImplementedError:
+                return False
+            if not V.graph.sizevars.statically_known_list_equals(
+                size, values.get_size()
+            ):
+                return False
+            index = [sympy_index_symbol(f"i{n}") for n in range(len(size))]
+            return _load_indices(self_name, values.make_loader(), index) == (
+                _load_indices(self_name, gather, index)
+            )
+
+        self_name = ir.try_get_name(self)
+        if self_name in values.get_read_names() and not (
+            all(indice_slice_from_randperm(indice) for indice in indices)
+            and values_read_self_only_at_written_index(self_name)
         ):
             # Fix issue: https://github.com/pytorch/pytorch/issues/138908
             # When self and values have memory overlapping, indices may

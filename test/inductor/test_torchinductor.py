@@ -13056,6 +13056,27 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
         for shape in [(1,), (1, 1), (1, 1, 1)]:
             self.common(fn, (torch.randn(shape),))
 
+    @skip_if_halide
+    @skip_if_pallas
+    def test_index_put_randperm_indices_values_read_self(self):
+        # https://github.com/pytorch/pytorch/issues/210782
+        def fn(x, accumulate):
+            idx = torch.randperm(x.numel(), device=x.device)[: x.numel() - 1]
+            x.index_put_((idx,), x[1:] * 2, accumulate=accumulate)
+            return x
+
+        for accumulate in (False, True):
+            self.common(fn, (torch.ones(64), accumulate))
+
+        # values read self only at the written index, so no temporary is needed
+        def scaled_index_add(x, y):
+            index = torch.randperm(x.shape[0], device=x.device)[: y.shape[0]]
+            return x.index_add_(0, index, y * 2)
+
+        torch._inductor.metrics.generated_kernel_count = 0
+        self.common(scaled_index_add, (torch.randn(10, 10), torch.randn(5, 10)))
+        assertGeneratedKernelCountEqual(self, 1)
+
     @skip_if_pallas
     def test_index_put_duplicate_indices_accumulate(self):
         # accumulate=True is well-defined with duplicate indices.
