@@ -1853,6 +1853,9 @@ def _compute_slice_index(index, size, default=None):
     elif guard(sympy.Lt(index, 0)):
         # If index < 0, wrap and clamp: the resolved index is at least 0.
         return Max(index + size, 0)
+    elif V.graph.sizevars.statically_known_equals(size, 0):
+        # Mirrors the fake impl, which allocates no unbacked size for an empty dim.
+        return 0
     return None
 
 

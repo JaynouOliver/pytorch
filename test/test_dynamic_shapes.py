@@ -5456,6 +5456,20 @@ def forward(self, arg0_1: "i64[2][1]cpu", arg1_1: "Sym(u2)", arg2_1: "Sym(u3)", 
 
     @fresh_cache()
     @torch._dynamo.config.patch("capture_scalar_outputs", True)
+    def test_unbacked_slice_empty_dim(self):
+        def f(x, xs):
+            u0, u1 = xs.tolist()
+            return x[:u0], x[u0:], x[u0:u1:2]
+
+        x, xs = torch.randn(6, 4)[2:2], torch.tensor([3, -2])
+        fn = torch.compile(f, fullgraph=True, backend="inductor")
+        for got, want in zip(fn(x, xs), f(x, xs)):
+            self.assertEqual(got, want)
+            self.assertEqual(got.stride(), want.stride())
+            self.assertEqual(got.storage_offset(), want.storage_offset())
+
+    @fresh_cache()
+    @torch._dynamo.config.patch("capture_scalar_outputs", True)
     def test_unbacked_slice_noop_with_unbacked_bindings(self):
         # Regression test: the no-op early return in slice_ lowering
         # (start==0, size<=end, step==1) must register DynamicSliceSize
