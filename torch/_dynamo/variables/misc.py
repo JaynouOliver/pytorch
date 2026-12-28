@@ -67,6 +67,7 @@ from ..source import (
 from ..utils import (
     check_positional,
     check_unspec_or_constant_args,
+    extract_fake_example_value,
     istype,
     no_keywords,
     proxy_args_kwargs,
@@ -1094,15 +1095,25 @@ class AutogradFunctionVariable(VariableTracker):
         else:
             source = None
 
+        def fake_id(vt: VariableTracker) -> int:
+            return id(extract_fake_example_value(vt.as_proxy().node))
+
+        input_ids = {
+            fake_id(arg)
+            for arg in args
+            if isinstance(arg, variables.TensorVariable)
+            and issubclass(arg.python_type(), torch.Tensor)
+        }
         fn = self.fn_cls.forward
+        ctx = None
         if not is_setup_ctx_defined:
             ctx = AutogradFunctionContextVariable.create(tx, args, kwargs)
             args = [ctx, *args]
         if isinstance(fn, types.FunctionType):
             fn_vt = VariableTracker.build(tx, fn, source=source, realize=True)
-            return fn_vt.call_function(tx, args, kwargs)
+            out = fn_vt.call_function(tx, args, kwargs)
         elif isinstance(fn, types.MethodType):
-            return variables.UserMethodVariable(
+            out = variables.UserMethodVariable(
                 VariableBuilder.create_internal_user_function(
                     fn.__func__, source=source and AttrSource(source, "__func__")
                 ),
@@ -1121,6 +1132,30 @@ class AutogradFunctionVariable(VariableTracker):
                     "function or instance method."
                 ],
             )
+
+        # setup_context is not traced here, so its mark_dirty calls are unknown.
+        dirty_ids = (
+            {fake_id(t) for t in ctx.dirty_tensors or () if t.is_tensor()}
+            if isinstance(ctx, AutogradFunctionContextVariable)
+            else None
+        )
+
+        # apply() detaches a returned input that requires grad and views any other
+        # one unless it is marked dirty (_process_backward_mode_ad in custom_function.cpp).
+        def alias_input(vt: VariableTracker) -> VariableTracker:
+            if not (
+                isinstance(vt, variables.TensorVariable) and fake_id(vt) in input_ids
+            ):
+                return vt
+            if vt.requires_grad:
+                return vt.call_method(tx, "detach", [], {})
+            if dirty_ids is None or fake_id(vt) in dirty_ids:
+                return vt
+            return vt.call_method(tx, "view_as", [vt], {})
+
+        if istype(out, variables.TupleVariable):
+            return variables.TupleVariable([alias_input(vt) for vt in out.items])
+        return alias_input(out)
 
     def call_backward(
         self,

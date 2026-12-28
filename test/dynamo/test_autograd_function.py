@@ -3023,6 +3023,70 @@ class GraphModule(torch.nn.Module):
 """,
         )
 
+    @parametrize("backend", ("eager", "aot_eager", "inductor"))
+    @parametrize("requires_grad", (False, True))
+    def test_aliasing_output_without_grad(self, backend, requires_grad):
+        class Identity(torch.autograd.Function):
+            @staticmethod
+            def forward(ctx, x):
+                return x
+
+            @staticmethod
+            def backward(ctx, grad_out):
+                return grad_out
+
+        class Outputs(torch.autograd.Function):
+            @staticmethod
+            def forward(ctx, x, z):
+                return x, x * 2, z, z
+
+            @staticmethod
+            def backward(ctx, grad_a, grad_b, grad_c, grad_d):
+                return grad_a + 2 * grad_b, grad_c + grad_d
+
+        def fn(x, z):
+            y = Identity.apply(x)
+            a, b, c, d = Outputs.apply(x, z)
+            return y is x, a is x, c is z, c is d, y.cos() if y is x else y.sin(), b
+
+        class Dirty(torch.autograd.Function):
+            @staticmethod
+            def forward(ctx, x):
+                ctx.mark_dirty(x)
+                return x.mul_(2)
+
+            @staticmethod
+            def backward(ctx, grad_out):
+                return grad_out * 2
+
+        class DirtySetupContext(torch.autograd.Function):
+            @staticmethod
+            def forward(x):
+                return x.mul_(2)
+
+            @staticmethod
+            def setup_context(ctx, inputs, output):
+                ctx.mark_dirty(inputs[0])
+
+            @staticmethod
+            def backward(ctx, grad_out):
+                return grad_out * 2
+
+        def dirty_fn(w):
+            return Dirty.apply(w) is w, DirtySetupContext.apply(w) is w
+
+        x = torch.randn(4, requires_grad=requires_grad)
+        z = torch.randn(4)
+        opt_fn = torch.compile(fn, backend=backend, fullgraph=True)
+        opt_dirty_fn = torch.compile(dirty_fn, backend=backend, fullgraph=True)
+        with torch.set_grad_enabled(not requires_grad):
+            ref = fn(x, z)
+            res = opt_fn(x, z)
+            dirty_ref = dirty_fn(torch.randn(4, requires_grad=requires_grad))
+            dirty_res = opt_dirty_fn(torch.randn(4, requires_grad=requires_grad))
+        self.assertEqual(res, ref)
+        self.assertEqual(dirty_res, dirty_ref)
+
     def test_nn_module_dataclasses_as_inputs(self):
         @dataclass
         class InputData:
