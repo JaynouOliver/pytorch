@@ -1550,6 +1550,16 @@
       "Hints": []
     }
   ],
+  "GB1044": [
+    {
+      "Gb_type": "read-only numpy.ndarray view",
+      "Context": "base: {type(value.base)}",
+      "Explanation": "The array is a view of memory that cannot be made writable, and the compiled graph would share that memory.",
+      "Hints": [
+        "Pass a copy of the array, e.g. `x.copy()`, to the compiled function."
+      ]
+    }
+  ],
   "GB0088": [
     {
       "Gb_type": "Observed exception",

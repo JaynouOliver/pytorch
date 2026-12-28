@@ -4814,6 +4814,20 @@ not ___dict_contains('cccccccc', G['sys'].modules)""",
         self.assertEqual(type(res), np.ndarray)
         self.assertEqual(cnts.frame_count, 2)
 
+    def test_numpy_readonly_view(self):
+        def fn(x):
+            return x * 2
+
+        arr = np.arange(6.0)
+        arr.flags.writeable = False
+        view = arr[1:]
+        with self.assertRaisesRegex(Unsupported, "read-only numpy.ndarray view"):
+            torch.compile(fn, backend="eager", fullgraph=True)(view)
+        torch._dynamo.reset()
+        cnts = torch._dynamo.testing.CompileCounter()
+        self.assertEqual(torch.compile(fn, backend=cnts)(view), fn(view))
+        self.assertEqual(cnts.frame_count, 0)
+
     def test_numpy_readonly(self):
         @torch.compile(fullgraph=True, backend="eager")
         def fn(x):

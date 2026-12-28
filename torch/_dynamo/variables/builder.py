@@ -3669,9 +3669,13 @@ class VariableBuilder:
                 # One can not easily make nditer elements writable,
                 # but warning is not the end of the world
                 if not isinstance(value.base, np.nditer):
-                    raise AssertionError(
-                        f"Expected np.nditer base, got {type(value.base)}"
-                    ) from None
+                    unimplemented(
+                        gb_type="read-only numpy.ndarray view",
+                        context=f"base: {type(value.base)}",
+                        explanation="The array is a view of memory that cannot be made writable, "
+                        "and the compiled graph would share that memory.",
+                        hints=["Pass a copy of the array, e.g. `x.copy()`, to the compiled function."],
+                    )
         tensor_value = None
         with torch_function_mode_stack_state_mgr.temp_restore_stack():
             try:
